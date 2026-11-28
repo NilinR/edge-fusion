@@ -23,8 +23,8 @@ if (Test-Path $MetricsFile) {
 }
 
 $CmdScheduler = "& '$VenvActivate'; uvicorn scheduler.main:app --port 8001"
-$CmdProxy     = "& '$VenvActivate'; `$env:CLOUD_WORKER_URL='$CloudUrl'; `$env:SCHEDULER_MODE='$Mode'; python control-plane\proxy.py"
-$CmdArduino   = "& '$VenvActivate'; python edge-hardware\serial_bridge.py"
+$CmdProxy     = "& '$VenvActivate'; `$env:CLOUD_WORKER_URL='$CloudUrl'; `$env:SCHEDULER_URL='http://127.0.0.1:8001'; `$env:SCHEDULER_MODE='$Mode'; `$env:METRICS_CSV='$MetricsFile'; uvicorn proxy:app --app-dir '$Root\control-plane' --port 8002"
+$CmdArduino   = "& '$VenvActivate'; `$env:CONTROL_PLANE_URL='http://127.0.0.1:8002/api/telemetry'; python edge-hardware\serial_bridge.py"
 $CmdDashboard = "& '$VenvActivate'; streamlit run dashboard\app.py --server.headless true"
 
 Write-Host "Launching Edge Fusion [Mode: $Mode | Cloud: $CloudUrl]..." -ForegroundColor Cyan
@@ -55,4 +55,4 @@ Start-Process "http://localhost:8501"
 
 Write-Host "`nAll services started! Dashboard opened at http://localhost:8501" -ForegroundColor Green
 Write-Host "Run this command here when ready for Stage 2 (Traffic Burst):" -ForegroundColor Yellow
-Write-Host "  .venv\Scripts\Activate.ps1; python workloads\load_gen.py --rate 50 --duration 45`n" -ForegroundColor White
+Write-Host "  .venv\Scripts\Activate.ps1; python workloads\load_gen.py --url http://127.0.0.1:8002/api/telemetry --rate 50 --duration 45`n" -ForegroundColor White

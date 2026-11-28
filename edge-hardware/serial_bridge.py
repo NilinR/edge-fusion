@@ -3,16 +3,14 @@ import os
 import threading
 import time
 import uuid
+import urllib.request
 
-import paho.mqtt.client as mqtt
 import serial
 import serial.tools.list_ports
 
-MQTT_BROKER = os.getenv("MQTT_BROKER", "127.0.0.1")
-MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
-TOPIC_TELEMETRY = "edgefusion/telemetry"
-TOPIC_ACTUATE = "edgefusion/actuate"
-
+CONTROL_PLANE_URL = os.getenv(
+    "CONTROL_PLANE_URL", "http://127.0.0.1:8002/api/telemetry"
+)
 DEVICE_ID = "arduino-uno-01"
 BAUD_RATE = 115200
 SLA_MS = 50
@@ -32,25 +30,6 @@ def find_arduino_port() -> str:
     return "COM3"
 
 
-def on_connect(client, userdata, flags, reason_code, properties):
-    print(f"MQTT connected -> Listening for servo commands on {TOPIC_ACTUATE}")
-    client.subscribe(TOPIC_ACTUATE)
-
-
-def on_message(client, userdata, msg):
-    global ser
-    try:
-        data = json.loads(msg.payload.decode("utf-8"))
-        if data.get("device_id") != DEVICE_ID:
-            return
-        action = data.get("action", "NORMAL")
-        with serial_lock:
-            if ser and ser.is_open:
-                ser.write(f"{action}\n".encode("utf-8"))
-    except Exception as exc:
-        print(f"Actuation forward error: {exc}")
-
-
 def main():
     global ser
     port = find_arduino_port()
@@ -58,13 +37,7 @@ def main():
     ser = serial.Serial(port, BAUD_RATE, timeout=1.0)
     time.sleep(2.0)  # Wait for Arduino Uno auto-reset after serial open
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    client.on_connect = on_connect
-    client.on_message = on_message
-    client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
-    client.loop_start()
-
-    print(f"Streaming ultrasonic telemetry from {DEVICE_ID} -> {TOPIC_TELEMETRY}")
+    print(f"Streaming ultrasonic telemetry from {DEVICE_ID} -> {CONTROL_PLANE_URL}")
     try:
         while True:
             with serial_lock:
@@ -86,11 +59,25 @@ def main():
                 "sla_ms": SLA_MS,
                 "timestamp_ms": int(time.time() * 1000),
             }
-            client.publish(TOPIC_TELEMETRY, json.dumps(payload))
+            request = urllib.request.Request(
+                CONTROL_PLANE_URL,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if result["device_id"] != DEVICE_ID:
+                raise ValueError(f"Unexpected device ID in control-plane response: {result['device_id']}")
+            action = result["action"]
+            if action not in ("TRIGGER_SERVO", "NORMAL"):
+                raise ValueError(f"Unexpected actuator action: {action}")
+            with serial_lock:
+                if ser and ser.is_open:
+                    ser.write(f"{action}\n".encode("utf-8"))
     except KeyboardInterrupt:
         print("\nStopping serial bridge...")
     finally:
-        client.loop_stop()
         if ser and ser.is_open:
             ser.close()
 

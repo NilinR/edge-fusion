@@ -1,0 +1,51 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "control-plane": {
+      "root": "control-plane",
+      "framework": "fastapi",
+      "entrypoint": "proxy.py",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "scheduler",
+          "format": "url",
+          "env": "SCHEDULER_URL"
+        },
+        {
+          "type": "service",
+          "service": "cloud-worker",
+          "format": "url",
+          "env": "CLOUD_WORKER_URL"
+        }
+      ]
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite"
+    },
+    "scheduler": {
+      "root": "scheduler",
+      "framework": "fastapi"
+    },
+    "cloud-worker": {
+      "root": "infra",
+      "framework": "fastapi",
+      "entrypoint": "cloud_worker.py"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/telemetry",
+      "destination": {
+        "service": "control-plane"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
+}

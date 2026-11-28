@@ -1,32 +1,38 @@
 {
-  "mqtt_topics": {
-    "telemetry_in": "edgefusion/telemetry",
-    "actuator_out": "edgefusion/actuate"
-  },
-  "mqtt_telemetry_in_example": {
-    "task_id": "req-1042",
-    "device_id": "arduino-uno-01",
-    "sensor_type": "ultrasonic",
-    "value": 14.2,
-    "payload_bytes": 128,
-    "sla_ms": 50,
-    "timestamp_ms": 1794990000123
-  },
-  "mqtt_actuator_out_example": {
-    "task_id": "req-1042",
-    "device_id": "arduino-uno-01",
-    "action": "TRIGGER_SERVO",
-    "servo_angle": 90,
-    "executed_on": "EDGE_WASM",
-    "total_latency_ms": 11.4
+  "telemetry_api": {
+    "endpoint": "POST /api/telemetry",
+    "request_example": {
+      "task_id": "req-1042",
+      "device_id": "arduino-uno-01",
+      "sensor_type": "ultrasonic",
+      "value": 14.2,
+      "payload_bytes": 128,
+      "sla_ms": 50,
+      "timestamp_ms": 1794990000123
+    },
+    "response_example": {
+      "task_id": "req-1042",
+      "device_id": "arduino-uno-01",
+      "is_anomaly": true,
+      "action": "TRIGGER_SERVO",
+      "servo_angle": 90,
+      "executed_on": "EDGE_WASM",
+      "reason": "EDGE_MEETS_SLA_FASTER",
+      "predicted_latency_ms": 11.2,
+      "actual_latency_ms": 11.4,
+      "ewma_rtt_ms": 24.5,
+      "edge_queue_len": 0,
+      "sla_ms": 50,
+      "sla_violated": false
+    }
   },
   "scheduler_api": {
-    "endpoint": "POST http://127.0.0.1:8001/decide?mode=fusion",
+    "endpoint": "POST /decide?mode=fusion (internal service binding)",
     "request_example": {
       "task_id": "req-1042",
       "rtt_cloud_ms": 24.5,
       "edge_cpu_pct": 42.0,
-      "edge_queue_len": 1,
+      "edge_queue_len": 0,
       "payload_bytes": 128,
       "sla_ms": 50
     },
@@ -39,8 +45,8 @@
     }
   },
   "cloud_worker_api": {
-    "health_endpoint": "GET http://<CLOUD_VM_IP>:8000/health",
-    "execute_endpoint": "POST http://<CLOUD_VM_IP>:8000/execute",
+    "health_endpoint": "GET /health (internal service binding)",
+    "execute_endpoint": "POST /execute (internal service binding)",
     "request_example": {
       "task_id": "req-1042",
       "device_id": "arduino-uno-01",
@@ -53,7 +59,7 @@
     "response_example": {
       "task_id": "req-1042",
       "is_anomaly": true,
-      "confidence": 0.94,
+      "confidence": 0.95,
       "action": "TRIGGER_SERVO",
       "exec_time_ms": 6.8,
       "worker_tier": "CLOUD_DOCKER"

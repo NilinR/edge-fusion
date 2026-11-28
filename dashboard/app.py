@@ -15,7 +15,7 @@ with col_ctrl2:
     window_size = st.slider("Recent Tasks Window", min_value=30, max_value=300, value=100, step=10)
 
 if not os.path.exists(METRICS_CSV):
-    st.info("Waiting for `metrics.csv`... Start `control-plane/proxy.py` and send telemetry.")
+    st.info("Waiting for `metrics.csv`... Start the control-plane API and send telemetry.")
     if auto_refresh:
         time.sleep(1.5)
         st.rerun()
