@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   Activity,
   ArrowRight,
@@ -46,9 +46,19 @@ import {
   type SimulationSnapshot,
   type TaskRecord,
 } from './simulation'
+import {
+  createLocalAccount,
+  getSignedInLocalUser,
+  signInLocalAccount,
+  signOutLocalUser,
+  type LocalUser,
+} from './localAuth'
 import './App.css'
 
 type SimulationStatus = 'idle' | 'running' | 'paused'
+type RunMode = 'local' | 'arduino'
+
+const hardwareMonitorUrl = 'http://localhost:8501'
 
 const navigation = [
   { label: 'Overview', icon: Gauge, target: 'overview' },
@@ -62,11 +72,25 @@ const navigation = [
 function App() {
   const [snapshot, setSnapshot] = useState<SimulationSnapshot>(() => createInitialSimulation())
   const [status, setStatus] = useState<SimulationStatus>('idle')
+  const [runMode, setRunMode] = useState<RunMode>('local')
   const [arrivalRate, setArrivalRate] = useState(18)
   const [activeNav, setActiveNav] = useState('Overview')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showAllTasks, setShowAllTasks] = useState(false)
   const [now, setNow] = useState(() => new Date())
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false)
+  const [accountState, setAccountState] = useState(() => {
+    try {
+      return { user: getSignedInLocalUser(), error: null as string | null }
+    } catch (error) {
+      return {
+        user: null,
+        error: error instanceof Error ? error.message : 'Could not load the saved local account.',
+      }
+    }
+  })
+  const currentUser = accountState.user
+  const accountLoadError = accountState.error
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000)
@@ -92,11 +116,30 @@ function App() {
   const distributionData = snapshot.tasksProcessed
     ? [{ name: 'Edge', value: snapshot.edgeTasks }, { name: 'Cloud', value: snapshot.cloudTasks }]
     : [{ name: 'No tasks', value: 1 }]
-  const statusLabel = status === 'running' ? 'Live simulation' : status === 'paused' ? 'Paused' : 'Ready to run'
+  const statusLabel = runMode === 'arduino'
+    ? 'Arduino mode'
+    : status === 'running'
+      ? 'Running'
+      : status === 'paused'
+        ? 'Paused'
+        : 'Ready to run'
 
   const reset = () => {
     setSnapshot(createInitialSimulation(false))
     setStatus('idle')
+  }
+
+  const selectRunMode = (mode: RunMode) => {
+    if (mode === runMode) return
+    setRunMode(mode)
+    setStatus('idle')
+    setSnapshot(createInitialSimulation(false))
+  }
+
+  const signOut = () => {
+    signOutLocalUser()
+    setAccountState({ user: null, error: null })
+    setAccountDialogOpen(false)
   }
 
   const navigate = (label: string, target: string) => {
@@ -152,9 +195,9 @@ function App() {
             <div className="region-meter"><span /></div>
             <div className="region-card-foot"><span>Region health</span><strong>99.98%</strong></div>
           </div>
-          <button className="profile-button">
-            <div className="avatar">AM</div>
-            <div className="profile-copy"><strong>Anamika M.</strong><span>Workspace owner</span></div>
+          <button className="profile-button" onClick={() => setAccountDialogOpen(true)} aria-label="Open local account">
+            <div className="avatar">{currentUser ? getInitials(currentUser.name) : 'EF'}</div>
+            <div className="profile-copy"><strong>{currentUser?.name ?? 'Local account'}</strong><span>{currentUser?.email ?? 'Sign up or sign in'}</span></div>
             <ChevronDown size={15} className="muted-icon" />
           </button>
         </div>
@@ -165,7 +208,10 @@ function App() {
           <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNavOpen(true)}><Menu size={19} /></button>
           <div className="breadcrumbs"><span>Edge Fusion</span><span className="crumb-slash">/</span><strong>Overview</strong></div>
           <div className="topbar-actions">
-            <div className="simulation-chip"><span className={`status-dot ${status === 'running' ? 'pulse-dot' : 'dot-muted'}`} /> SIMULATION MODE</div>
+            <button className="account-topbar-button" onClick={() => setAccountDialogOpen(true)} aria-label="Open local account">
+              <span className="avatar">{currentUser ? getInitials(currentUser.name) : 'EF'}</span>
+              <span>{currentUser?.name ?? 'Account'}</span>
+            </button>
             <button className="icon-button topbar-icon" aria-label="Help"><CircleHelp size={17} /></button>
             <button className="icon-button topbar-icon notification-button" aria-label="Notifications"><Bell size={17} /><span /></button>
             <div className="topbar-divider" />
@@ -178,43 +224,56 @@ function App() {
             <div>
               <div className="eyebrow"><span className="eyebrow-line" /> EDGE-CLOUD ORCHESTRATION</div>
               <h1>Overview<span className="title-period">.</span></h1>
-              <p className="page-subtitle">Monitor your distributed workloads and real-time system performance.</p>
+              <p className="page-subtitle">Monitor distributed workloads and system performance.</p>
             </div>
             <div className="heading-actions">
+              <div className="mode-switch" role="group" aria-label="Run mode">
+                <span className="mode-switch-label">MODE</span>
+                <button className={runMode === 'local' ? 'mode-option mode-option-active' : 'mode-option'} aria-pressed={runMode === 'local'} onClick={() => selectRunMode('local')}>Local</button>
+                <button className={runMode === 'arduino' ? 'mode-option mode-option-active mode-option-hardware' : 'mode-option'} aria-pressed={runMode === 'arduino'} onClick={() => selectRunMode('arduino')}><Cpu size={12} /> Arduino</button>
+              </div>
               <div className={`run-state ${status === 'running' ? 'run-state-live' : ''}`}>
-                <span className={`status-dot ${status === 'running' ? 'pulse-dot' : status === 'paused' ? 'dot-paused' : 'dot-idle'}`} />
+                <span className={`status-dot ${runMode === 'arduino' ? 'dot-paused' : status === 'running' ? 'pulse-dot' : status === 'paused' ? 'dot-paused' : 'dot-idle'}`} />
                 {statusLabel}
               </div>
-              {status === 'running' ? (
+              {runMode === 'arduino' ? (
+                <a className="control-button control-hardware" href={hardwareMonitorUrl} target="_blank" rel="noreferrer">Open live monitor <ArrowUpRight size={13} /></a>
+              ) : status === 'running' ? (
                 <button className="control-button control-pause" onClick={() => setStatus('paused')}><Pause size={15} fill="currentColor" /> Pause</button>
               ) : (
-                <button className="control-button control-start" onClick={() => setStatus('running')}><Play size={15} fill="currentColor" /> {status === 'paused' ? 'Resume' : 'Start simulation'}</button>
+                <button className="control-button control-start" onClick={() => setStatus('running')}><Play size={15} fill="currentColor" /> {status === 'paused' ? 'Resume' : 'Run simulation'}</button>
               )}
-              <button className="control-button control-reset" onClick={reset} title="Reset simulation"><RotateCcw size={15} /><span className="reset-label">Reset</span></button>
+              {runMode === 'local' && <button className="control-button control-reset" onClick={reset} title="Reset workload"><RotateCcw size={15} /><span className="reset-label">Reset</span></button>}
             </div>
           </section>
 
           <section className="control-strip">
             <div className="strip-copy">
-              <div className="strip-icon"><Sparkles size={16} /></div>
-              <div><strong>Simulation controls</strong><span>Adjust task generation and observe the scheduler respond.</span></div>
+              <div className="strip-icon">{runMode === 'local' ? <Sparkles size={16} /> : <Cpu size={16} />}</div>
+              <div><strong>{runMode === 'local' ? 'Workload controls' : 'Arduino hardware'}</strong><span>{runMode === 'local' ? 'Adjust task generation and observe the scheduler respond.' : 'Sensor readings flow through the serial bridge and control plane.'}</span></div>
             </div>
-            <div className="arrival-control">
-              <label htmlFor="arrival-rate">Task arrival rate</label>
-              <div className="arrival-slider-wrap">
-                <input id="arrival-rate" type="range" min="6" max="36" step="6" value={arrivalRate} onChange={(event) => setArrivalRate(Number(event.target.value))} style={{ '--range-progress': `${((arrivalRate - 6) / 30) * 100}%` } as React.CSSProperties} />
-                <span className="arrival-value">{arrivalRate}<small> / min</small></span>
+            {runMode === 'local' ? (
+              <div className="arrival-control">
+                <label htmlFor="arrival-rate">Task arrival rate</label>
+                <div className="arrival-slider-wrap">
+                  <input id="arrival-rate" type="range" min="6" max="36" step="6" value={arrivalRate} onChange={(event) => setArrivalRate(Number(event.target.value))} style={{ '--range-progress': `${((arrivalRate - 6) / 30) * 100}%` } as React.CSSProperties} />
+                  <span className="arrival-value">{arrivalRate}<small> / min</small></span>
+                </div>
               </div>
-            </div>
-            <div className="control-strip-note"><Activity size={14} /><span>Mock telemetry only</span></div>
+            ) : (
+              <a className="control-strip-note hardware-monitor-link" href={hardwareMonitorUrl} target="_blank" rel="noreferrer"><Activity size={14} /><span>Open live hardware monitor</span><ArrowUpRight size={12} /></a>
+            )}
+            {runMode === 'local' && <div className="control-strip-note"><Activity size={14} /><span>Generated workload</span></div>}
           </section>
 
+          {runMode === 'local' ? (
+            <>
           <section className="metrics-grid" aria-label="Live metrics">
             <MetricCard
               icon={<Layers3 size={17} />}
               label="Tasks processed"
               value={snapshot.tasksProcessed.toLocaleString()}
-              detail={<><span className="positive-change"><Activity size={12} /> LIVE</span><span> simulated completions</span></>}
+              detail={<><span className="positive-change"><Activity size={12} /> LIVE</span><span> tasks completed</span></>}
               tone="violet"
               sparkline={snapshot.throughputData.map((point) => ({ value: point.tasks }))}
             />
@@ -223,7 +282,7 @@ function App() {
               label="Avg. end-to-end latency"
               value={snapshot.averageLatency.toFixed(1)}
               unit="ms"
-              detail={snapshot.tasksProcessed ? <><span className={snapshot.averageLatency <= 50 ? 'positive-change' : 'warning-change'}>{snapshot.averageLatency <= 50 ? 'Within budget' : 'Above threshold'}</span><span> · 50 ms target</span></> : <><span className="positive-change">No tasks</span><span> · simulation idle</span></>}
+              detail={snapshot.tasksProcessed ? <><span className={snapshot.averageLatency <= 50 ? 'positive-change' : 'warning-change'}>{snapshot.averageLatency <= 50 ? 'Within budget' : 'Above threshold'}</span><span> · 50 ms target</span></> : <><span className="positive-change">No tasks</span><span> · idle</span></>}
               tone="blue"
               sparkline={snapshot.latencyData.map((point) => ({ value: point.edge }))}
             />
@@ -232,7 +291,7 @@ function App() {
               label="SLA compliance"
               value={compliance.toFixed(1)}
               unit="%"
-              detail={<><span className={snapshot.slaBreaches ? 'warning-change' : 'positive-change'}>{snapshot.slaBreaches} breaches</span><span> · simulation total</span></>}
+              detail={<><span className={snapshot.slaBreaches ? 'warning-change' : 'positive-change'}>{snapshot.slaBreaches} breaches</span><span> · total</span></>}
               tone="green"
               sparkline={snapshot.latencyData.map((point) => ({ value: point.cloud }))}
             />
@@ -424,7 +483,7 @@ function App() {
                 <div className="distribution-legend">
                   <div><span className="distribution-label"><i className="edge-dot" /> Edge</span><strong>{snapshot.edgeTasks.toLocaleString()} <small>{edgeShare.toFixed(0)}%</small></strong></div>
                   <div><span className="distribution-label"><i className="cloud-dot" /> Cloud</span><strong>{snapshot.cloudTasks.toLocaleString()} <small>{cloudShare.toFixed(0)}%</small></strong></div>
-                  <div className="distribution-insight"><Sparkles size={13} /><span>{snapshot.tasksProcessed === 0 ? 'Start the simulation to see live routing decisions.' : edgeShare > 65 ? 'Edge-first routing is reducing round-trip latency.' : 'Cloud absorbs overflow when edge capacity tightens.'}</span></div>
+                  <div className="distribution-insight"><Sparkles size={13} /><span>{snapshot.tasksProcessed === 0 ? 'Run workloads to see live routing decisions.' : edgeShare > 65 ? 'Edge-first routing is reducing round-trip latency.' : 'Cloud absorbs overflow when edge capacity tightens.'}</span></div>
                 </div>
               </div>
             </Panel>
@@ -440,19 +499,148 @@ function App() {
                 <thead><tr><th>TASK ID</th><th>WORKLOAD</th><th>EXECUTION TARGET</th><th>LATENCY</th><th>CREATED</th><th>STATUS</th></tr></thead>
                 <tbody>
                   {snapshot.tasks.length ? snapshot.tasks.slice(0, showAllTasks ? 40 : 7).map((task) => <TaskRow key={task.id} task={task} />) : (
-                    <tr><td colSpan={6} className="empty-table-state"><div className="empty-state-icon"><Activity size={18} /></div><strong>No simulated tasks yet</strong><span>Start the simulation to see tasks being scheduled in real time.</span></td></tr>
+                    <tr><td colSpan={6} className="empty-table-state"><div className="empty-state-icon"><Activity size={18} /></div><strong>No tasks yet</strong><span>Run workloads to see tasks being scheduled in real time.</span></td></tr>
                   )}
                 </tbody>
               </table>
             </div>
-            <div className="table-footer"><span>Simulation data is generated locally and does not represent live hardware telemetry.</span><button onClick={() => navigate('Overview', 'overview')}>Back to overview <ArrowUpRight size={13} /></button></div>
+            <div className="table-footer"><span>{runMode === 'local' ? 'Local preview data is generated in your browser and does not represent live telemetry.' : 'Live Arduino telemetry is shown in the separate hardware monitor.'}</span><button onClick={() => navigate('Overview', 'overview')}>Back to overview <ArrowUpRight size={13} /></button></div>
           </section>
+            </>
+          ) : (
+            <section className="hardware-mode-card">
+              <div className="hardware-mode-icon"><Cpu size={21} /></div>
+              <div className="hardware-mode-copy">
+                <p className="account-dialog-eyebrow">ARDUINO HARDWARE</p>
+                <h2>Live sensor telemetry</h2>
+                <p>Connect the board and start the serial bridge, control plane, and monitor with <code>start_demo.ps1</code>. The monitor reads real telemetry from the Arduino and reports scheduler decisions.</p>
+                <a className="control-button control-hardware" href={hardwareMonitorUrl} target="_blank" rel="noreferrer">Open live monitor <ArrowUpRight size={13} /></a>
+              </div>
+            </section>
+          )}
 
-          <footer className="dashboard-footer"><span>EDGE FUSION <i>·</i> SIMULATION ENVIRONMENT</span><span>Scheduler v2.4.0 <i>·</i> Updated {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} UTC</span></footer>
+          <footer className="dashboard-footer"><span>EDGE FUSION <i>·</i> CONTROL PLANE</span><span>Scheduler v2.4.0 <i>·</i> Updated {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} UTC</span></footer>
         </div>
       </main>
+      {accountDialogOpen && (
+        <LocalAccountDialog
+          user={currentUser}
+          initialError={accountLoadError}
+          onClose={() => setAccountDialogOpen(false)}
+          onSignedIn={(user) => {
+            setAccountState({ user, error: null })
+            setAccountDialogOpen(false)
+          }}
+          onSignOut={signOut}
+        />
+      )}
     </div>
   )
+}
+
+function LocalAccountDialog({
+  user,
+  initialError,
+  onClose,
+  onSignedIn,
+  onSignOut,
+}: {
+  user: LocalUser | null
+  initialError: string | null
+  onClose: () => void
+  onSignedIn: (user: LocalUser) => void
+  onSignOut: () => void
+}) {
+  const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState<string | null>(initialError)
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+    if (authMode === 'signup' && password.length < 8) {
+      setFormError('Use a password with at least 8 characters.')
+      return
+    }
+    if (authMode === 'signup' && password !== confirmPassword) {
+      setFormError('The passwords do not match.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      const signedInUser = authMode === 'signup'
+        ? await createLocalAccount(name, email, password)
+        : await signInLocalAccount(email, password)
+      onSignedIn(signedInUser)
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not save this local account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="account-dialog-backdrop">
+      <section className="account-dialog" role="dialog" aria-modal="true" aria-labelledby="account-dialog-title">
+        <button className="icon-button account-dialog-close" onClick={onClose} aria-label="Close account dialog"><X size={17} /></button>
+        {user ? (
+          <>
+            <div className="account-dialog-mark"><Check size={18} /></div>
+            <p className="account-dialog-eyebrow">LOCAL ACCOUNT</p>
+            <h2 id="account-dialog-title">{user.name}</h2>
+            <p className="account-dialog-copy">{user.email}</p>
+            <p className="account-local-note">This account is saved only in this browser.</p>
+            <button className="account-submit" onClick={onSignOut}>Sign out</button>
+          </>
+        ) : (
+          <>
+            <div className="account-dialog-mark"><Layers3 size={18} /></div>
+            <p className="account-dialog-eyebrow">EDGE FUSION</p>
+            <h2 id="account-dialog-title">{authMode === 'signup' ? 'Create your account' : 'Welcome back'}</h2>
+            <p className="account-dialog-copy">Set up a local account for this browser.</p>
+            <div className="account-mode-tabs" role="group" aria-label="Account action">
+              <button type="button" aria-pressed={authMode === 'signup'} className={authMode === 'signup' ? 'account-tab account-tab-active' : 'account-tab'} onClick={() => { setAuthMode('signup'); setFormError(null) }}>Sign up</button>
+              <button type="button" aria-pressed={authMode === 'signin'} className={authMode === 'signin' ? 'account-tab account-tab-active' : 'account-tab'} onClick={() => { setAuthMode('signin'); setFormError(null) }}>Sign in</button>
+            </div>
+            <form className="account-form" onSubmit={submit}>
+              {authMode === 'signup' && (
+                <label>
+                  Name
+                  <input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={60} />
+                </label>
+              )}
+              <label>
+                Email
+                <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              </label>
+              <label>
+                Password
+                <input type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={authMode === 'signup' ? 8 : undefined} maxLength={128} />
+              </label>
+              {authMode === 'signup' && (
+                <label>
+                  Confirm password
+                  <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={8} maxLength={128} />
+                </label>
+              )}
+              {formError && <p className="account-form-error" role="alert">{formError}</p>}
+              <button className="account-submit" type="submit" disabled={busy}>{busy ? 'Please wait...' : authMode === 'signup' ? 'Create local account' : 'Sign in'}</button>
+            </form>
+            <p className="account-local-note">Credentials stay in this browser. This is for local demos, not production authentication.</p>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function getInitials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
 }
 
 function MetricCard({
@@ -474,7 +662,7 @@ function MetricCard({
 }) {
   return (
     <article className={`metric-card metric-${tone}`}>
-      <div className="metric-card-top"><span className="metric-icon">{icon}</span><span className="metric-period">SIMULATION</span></div>
+      <div className="metric-card-top"><span className="metric-icon">{icon}</span></div>
       <div className="metric-label">{label}</div>
       <div className="metric-value">{value}{unit && <sup>{unit}</sup>}</div>
       <div className="metric-bottom"><div className="metric-detail">{detail}</div><div className="metric-sparkline"><ResponsiveContainer width="100%" height="100%"><LineChart data={sparkline}><Line type="monotone" dataKey="value" stroke="currentColor" strokeWidth={1.7} dot={false} /></LineChart></ResponsiveContainer></div></div>

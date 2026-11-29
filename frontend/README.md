@@ -1,6 +1,6 @@
-# Edge Fusion Simulation Console
+# Edge Fusion Dashboard
 
-A standalone React + TypeScript dashboard for exploring simulated edge-cloud task scheduling. All workload, worker, latency, throughput, and SLA data is generated in the browser; it is not connected to real hardware or a backend service.
+A React + TypeScript dashboard for Edge Fusion. Local mode generates workload data in the browser; Arduino mode opens the separate live monitor at `http://localhost:8501`, which reads telemetry collected by the repository’s serial bridge and control plane.
 
 ## Run locally
 
@@ -21,6 +21,8 @@ npm run preview
 
 The static production output is written to `dist/` and can be deployed to Vercel without Python or backend services.
 
-## Simulation
+## Modes and local accounts
 
-Use **Start simulation**, **Pause/Resume**, and **Reset** to control the workload. The task-arrival slider sets the expected arrival rate from 6 to 36 tasks per minute. The local scheduler chooses edge or cloud workers using queue depth, estimated latency, and the 50 ms SLA budget; occasional congestion can produce an SLA breach.
+Use **Local** to run a browser-generated workload. The task-arrival slider sets the expected arrival rate from 6 to 36 tasks per minute. Use **Arduino** to open the live monitor after starting the hardware services; the React dashboard does not directly consume hardware telemetry.
+
+Create an account from the sidebar profile control. Account details and the signed-in session are stored in this browser only. This local sign-up is intended for demos and is not production authentication.
